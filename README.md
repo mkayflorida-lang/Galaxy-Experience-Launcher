@@ -1,44 +1,44 @@
 # Galaxy Experience Launcher
 
-A free-first native Android launcher inspired by the visual language and interaction patterns of Samsung Galaxy One UI. This is an independent implementation and is not affiliated with Samsung.
+An independent, free-first native Android launcher inspired by the visual language and interaction patterns of Samsung Galaxy One UI. It is not affiliated with Samsung and does not replace device firmware.
 
-## Current implementation
-- Native Kotlin + Jetpack Compose Android launcher.
-- Requests Android's default Home role.
-- Discovers and launches installed apps.
+## Implemented
+- Native Kotlin + Jetpack Compose Android Home launcher.
+- Default Home role request and installed-app discovery/launch.
 - Searchable app drawer.
-- Persistent favourite app pins using on-device preferences.
-- Persistent custom folder names and folder navigation.
-- Home-screen clock and date.
-- User-selected wallpaper image with persisted URI permission.
-- Dark/light appearance preference.
-- Adjustable app drawer grid density (3, 4 or 5 columns).
-- Swipe down on Home to open the in-app Quick Panel.
-- Swipe up on Home to open the app drawer.
-- Animated transitions between launcher pages.
-- Shortcuts to Android notification access settings and system Settings.
-- Responsive Compose layouts intended for phones and tablets.
+- Persistent favourite app pins.
+- Persistent named folders with app membership editing.
+- Home clock/date, selectable wallpaper, dark/light mode.
+- Adjustable 3/4/5-column app drawer grid.
+- Swipe down for the in-app Quick Panel; swipe up for All apps.
+- Animated page transitions.
+- Android AppWidgetHost integration: open the system widget picker, add compatible installed-app widgets to the launcher home page, and restore saved widget IDs.
+- Optional Android NotificationListenerService integration and an in-launcher notification list after the user explicitly enables notification access.
+- Shortcuts to protected Android settings for Wi-Fi, Bluetooth, sound, display and notification access.
+- Responsive Compose-based layouts for phones and tablets.
 
-## Build locally
-1. Install Android Studio and use its bundled JDK.
-2. Open this repository as a project.
-3. Allow Gradle sync and install Android SDK Platform 35 when prompted.
-4. Connect an Android device or start an emulator.
-5. Run the `app` configuration.
-6. In Android's prompt, select Galaxy Experience as the default Home app.
+## Install/build
+1. Open this repository in Android Studio.
+2. Use JDK 17 and install Android SDK Platform 35.
+3. Sync Gradle and run the `app` configuration on an Android 8.0+ device/emulator.
+4. Choose Galaxy Experience Launcher when Android asks for the default Home app.
+5. To install the debug APK built by GitHub, open the repository's **Actions** tab, select the latest **Android Debug APK** workflow run, and download the `Galaxy-Experience-Launcher-debug-apk` artifact after it succeeds.
 
-## Build an APK
-GitHub Actions builds a debug APK on pushes to `main`. Open the repository's **Actions** tab, select the latest **Android Debug APK** run, and download the `Galaxy-Experience-Launcher-debug-apk` artifact after the run succeeds.
+## User permissions and privacy
+- Wallpaper access uses Android's system document picker and persisted URI permission.
+- Notification content is only read after the user enables this launcher in Android's Notification access settings. The service displays notifications locally in the launcher and does not upload them.
+- Widget providers are installed apps; widget content and their own permissions are controlled by Android and each provider.
+- Wi-Fi, Bluetooth and other protected system controls are handed off to Android Settings. This launcher does not bypass Android's security restrictions.
 
-## Important platform limitations and remaining work
-A third-party launcher cannot replace Samsung firmware or protected Android system UI. The real notification shade, lock screen, system navigation and Recents remain controlled by Android/the device manufacturer.
+## Platform boundaries / remaining work
+Third-party launchers cannot replace the manufacturer's protected lock screen, notification shade, system navigation, or Recents implementation. This project provides its own in-app Quick Panel and notification list instead.
 
-The Quick Panel currently opens Android Settings for protected Wi-Fi, Bluetooth, sound and display controls; it does not silently toggle system radios. The notification settings row opens Android's notification-listener access page, but a notification-listener service and in-launcher notification centre are not yet implemented. Widget hosting, drag-and-drop icon positioning, folder membership editing, icon packs, advanced gesture customisation, live widget resizing, and per-device QA are also still outstanding. The current folder UI stores folder names but does not yet let the user assign apps to them. These items must not be mistaken for completed functionality.
+Not yet implemented: true drag-and-drop icon placement/reordering across home pages, resizable/movable widget layout editing, custom icon packs, advanced user-configurable gesture mappings, edge-panel multitasking, and full physical-device QA across different OEMs/tablets. Widget provider configuration flows vary by Android version and provider and still need broad device testing. Do not treat these as completed.
 
-## Compatibility
-- Minimum Android API: 26 (Android 8.0)
-- Compile/target SDK: 35
-- Intended for portrait, landscape, phones and tablets. Actual layouts and device behaviour still require testing on physical devices.
+## Technical
+- Minimum Android API 26 (Android 8.0)
+- Compile/target SDK 35
+- Kotlin, Jetpack Compose, Material 3
+- Preferences and selected wallpaper/widget IDs are stored locally on device.
 
-## Intellectual property
-The project uses its own name and code. Samsung proprietary assets, system applications, fonts and source code are not included. The goal is a close functional inspiration, not an impersonation or firmware clone.
+Samsung trademarks and proprietary assets, fonts, apps and firmware are not included.
