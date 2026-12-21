@@ -1,0 +1,5 @@
+{
+  "name": "Galaxy Experience Launcher",
+  "description": "An independent web rewrite of the Galaxy Experience Android launcher inspired by One UI, featuring a Home screen with widgets, favourites, searchable app drawer, custom folders, Quick Panel, notifications view, and launcher settings.",
+  "requestFramePermissions": []
+}
