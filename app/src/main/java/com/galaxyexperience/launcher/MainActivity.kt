@@ -4,6 +4,10 @@ import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -51,6 +55,20 @@ private val CardNight = Color(0xFF202633)
 private val Accent = Color(0xFFB9C9FF)
 private const val PREFS = "galaxy_launcher_preferences"
 
+object NotificationHub {
+    private val _items = MutableStateFlow<List<StatusBarNotification>>(emptyList())
+    val items = _items.asStateFlow()
+    fun publish(items: Array<StatusBarNotification>) { _items.value = items.toList() }
+    fun add(item: StatusBarNotification) { _items.value = (_items.value.filterNot { it.key == item.key } + item).takeLast(60) }
+    fun remove(item: StatusBarNotification) { _items.value = _items.value.filterNot { it.key == item.key } }
+}
+
+class GalaxyNotificationListener : NotificationListenerService() {
+    override fun onListenerConnected() { NotificationHub.publish(activeNotifications ?: emptyArray()) }
+    override fun onNotificationPosted(sbn: StatusBarNotification) { NotificationHub.add(sbn) }
+    override fun onNotificationRemoved(sbn: StatusBarNotification) { NotificationHub.remove(sbn) }
+}
+
 data class AppEntry(val title: String, val packageName: String, val icon: android.graphics.drawable.Drawable)
 
 class MainActivity : ComponentActivity() {
@@ -94,6 +112,7 @@ private fun GalaxyApp(onDefault: () -> Unit, onWallpaper: () -> Unit) {
     var folders by remember { mutableStateOf(readFolders(prefs)) }
     var folderName by remember { mutableStateOf("") }
     var showFolderDialog by remember { mutableStateOf(false) }
+    var showManageFolder by remember { mutableStateOf(false) }
     var activeFolder by remember { mutableStateOf<String?>(null) }
     val apps = remember { discoverApps(context) }
     val wallpaper = prefs.getString("wallpaper_uri", null)?.let(Uri::parse)
@@ -149,6 +168,7 @@ private fun GalaxyApp(onDefault: () -> Unit, onWallpaper: () -> Unit) {
                                     IconButton(onClick = { activeFolder = null }) { Icon(Icons.Default.ArrowBack, "Back", tint = fg) }
                                     Text(activeFolder.orEmpty(), color = fg, fontWeight = FontWeight.SemiBold)
                                 }
+                                TextButton(onClick = { showManageFolder = true }) { Text("Manage apps in folder") }
                                 AppGrid(apps.filter { it.packageName in folders[activeFolder].orEmpty() }, context, fg,
                                     Modifier.weight(1f), columns, ::toggleFavourite)
                             } else {
@@ -163,6 +183,7 @@ private fun GalaxyApp(onDefault: () -> Unit, onWallpaper: () -> Unit) {
                                 AppGrid(apps.filter { it.title.contains(query, true) }, context, fg, Modifier.weight(1f), columns, ::toggleFavourite)
                             }
                         }
+                        "Notifications" -> NotificationPage({ page = "Home" }, fg)
                         "Settings" -> SettingsPage(
                             dark, { dark = it; prefs.edit().putBoolean("dark", it).apply() },
                             columns, { columns = it; prefs.edit().putInt("columns", it).apply() },
@@ -174,7 +195,7 @@ private fun GalaxyApp(onDefault: () -> Unit, onWallpaper: () -> Unit) {
                             apps, favourites, folders, context, fg, surface, wallpaper,
                             { page = "Apps"; query = ""; activeFolder = null },
                             { page = "Settings" }, { quick = true }, ::toggleFavourite,
-                            { activeFolder = it; page = "Apps" }
+                            { activeFolder = it; page = "Apps" }, { page = "Notifications" }
                         )
                     }
                 }
@@ -183,6 +204,31 @@ private fun GalaxyApp(onDefault: () -> Unit, onWallpaper: () -> Unit) {
                 QuickPanel(dark, { dark = it; prefs.edit().putBoolean("dark", it).apply() },
                     { quick = false }, { quick = false; page = "Settings" },
                     { quick = false; context.startActivity(Intent(Settings.ACTION_SETTINGS)) })
+            }
+            if (showManageFolder && activeFolder != null) {
+                AlertDialog(
+                    onDismissRequest = { showManageFolder = false },
+                    title = { Text("Apps in folder") },
+                    text = {
+                        Column(Modifier.heightIn(max = 440.dp)) {
+                            apps.forEach { app ->
+                                Row(Modifier.fillMaxWidth().clickable {
+                                    val current = folders[activeFolder].orEmpty()
+                                    folders = folders + (activeFolder!! to if (app.packageName in current) current - app.packageName else current + app.packageName)
+                                    saveFolders()
+                                }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(checked = app.packageName in folders[activeFolder].orEmpty(), onCheckedChange = { checked ->
+                                        val current = folders[activeFolder].orEmpty()
+                                        folders = folders + (activeFolder!! to if (checked) current + app.packageName else current - app.packageName)
+                                        saveFolders()
+                                    })
+                                    Text(app.title, color = fg)
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { showManageFolder = false }) { Text("Done") } }
+                )
             }
             if (showFolderDialog) {
                 AlertDialog(
@@ -213,7 +259,7 @@ private fun HomePage(
     apps: List<AppEntry>, favourites: Set<String>, folders: Map<String, Set<String>>,
     context: Context, fg: Color, tile: Color, wallpaper: Uri?,
     openApps: () -> Unit, openSettings: () -> Unit, openQuick: () -> Unit,
-    toggleFavourite: (String) -> Unit, openFolder: (String) -> Unit
+    toggleFavourite: (String) -> Unit, openFolder: (String) -> Unit, openNotifications: () -> Unit
 ) {
     val pinned = apps.filter { it.packageName in favourites }
     Box(Modifier.fillMaxSize()) {
@@ -251,6 +297,7 @@ private fun HomePage(
                 horizontalArrangement = Arrangement.SpaceEvenly) {
                 IconButton(onClick = openApps) { Icon(Icons.Default.Apps, "All apps", tint = fg) }
                 IconButton(onClick = openQuick) { Icon(Icons.Default.Tune, "Quick panel", tint = fg) }
+                IconButton(onClick = openNotifications) { Icon(Icons.Default.Notifications, "Notifications", tint = fg) }
                 IconButton(onClick = openSettings) { Icon(Icons.Default.Settings, "Settings", tint = fg) }
             }
         }
@@ -284,6 +331,37 @@ private fun AppGrid(apps: List<AppEntry>, context: Context, fg: Color, modifier:
                 } }, modifier = Modifier.size(44.dp))
                 Spacer(Modifier.height(6.dp))
                 Text(app.title, color = fg, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun NotificationPage(back: () -> Unit, fg: Color) {
+    val notifications by NotificationHub.items.collectAsState()
+    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = back) { Icon(Icons.Default.ArrowBack, "Back", tint = fg) }
+            Text("Notifications", color = fg, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
+        }
+        if (notifications.isEmpty()) {
+            Text("No notifications available. Enable Galaxy Experience under Android notification access settings to display notifications here.",
+                color = fg.copy(alpha = .7f), modifier = Modifier.padding(16.dp))
+        } else {
+            androidx.compose.foundation.lazy.LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+                items(notifications, key = { it.key }) { item ->
+                    val extras = item.notification.extras
+                    val title = extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString().orEmpty()
+                    val body = extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString().orEmpty()
+                    Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        Column(Modifier.padding(14.dp)) {
+                            Text(title.ifBlank { item.packageName }, color = fg, fontWeight = FontWeight.SemiBold)
+                            if (body.isNotBlank()) Text(body, color = fg.copy(alpha = .75f), fontSize = 13.sp)
+                            Text(item.packageName, color = fg.copy(alpha = .5f), fontSize = 10.sp)
+                        }
+                    }
+                }
             }
         }
     }
