@@ -247,11 +247,7 @@ private fun GalaxyApp(onDefault: () -> Unit, onWallpaper: () -> Unit, onAddWidge
                     text = {
                         Column(Modifier.heightIn(max = 440.dp)) {
                             apps.forEach { app ->
-                                Row(Modifier.fillMaxWidth().clickable {
-                                    val current = folders[activeFolder].orEmpty()
-                                    folders = folders + (activeFolder!! to if (app.packageName in current) current - app.packageName else current + app.packageName)
-                                    saveFolders()
-                                }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Checkbox(checked = app.packageName in folders[activeFolder].orEmpty(), onCheckedChange = { checked ->
                                         val current = folders[activeFolder].orEmpty()
                                         folders = folders + (activeFolder!! to if (checked) current + app.packageName else current - app.packageName)
