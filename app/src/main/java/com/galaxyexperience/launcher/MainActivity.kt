@@ -1,6 +1,9 @@
 package com.galaxyexperience.launcher
 
 import android.app.role.RoleManager
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetHostView
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -72,6 +75,22 @@ class GalaxyNotificationListener : NotificationListenerService() {
 data class AppEntry(val title: String, val packageName: String, val icon: android.graphics.drawable.Drawable)
 
 class MainActivity : ComponentActivity() {
+    private lateinit var appWidgetHost: AppWidgetHost
+    private val widgetViews = mutableListOf<AppWidgetHostView>()
+    private val widgetPicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val id = result.data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1) ?: -1
+            if (id != -1) {
+                val manager = AppWidgetManager.getInstance(this)
+                val info = manager.getAppWidgetInfo(id)
+                if (info != null) {
+                    widgetViews.add(appWidgetHost.createView(this, id, info).apply { setAppWidget(id, info) })
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("widget_ids", widgetViews.mapNotNull { it.appWidgetId.takeIf { idValue -> idValue >= 0 } }.joinToString(",")).apply()
+                    recreate()
+                }
+            }
+        }
+    }
     private val roleRequest = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
     private val wallpaperPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -82,12 +101,27 @@ class MainActivity : ComponentActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        appWidgetHost = AppWidgetHost(this, 2048)
+        val savedIds = getSharedPreferences(PREFS, MODE_PRIVATE).getString("widget_ids", "").orEmpty()
+        savedIds.split(",").filter { it.isNotBlank() }.mapNotNull { it.toIntOrNull() }.forEach { id ->
+            val info = AppWidgetManager.getInstance(this).getAppWidgetInfo(id)
+            if (info != null) widgetViews.add(appWidgetHost.createView(this, id, info).apply { setAppWidget(id, info) })
+        }
         setContent {
             GalaxyApp(
                 onDefault = { requestDefaultLauncher() },
-                onWallpaper = { wallpaperPicker.launch(arrayOf("image/*")) }
+                onWallpaper = { wallpaperPicker.launch(arrayOf("image/*")) },
+                onAddWidget = { launchWidgetPicker() },
+                widgetViews = widgetViews
             )
         }
+    }
+    override fun onStart() { super.onStart(); appWidgetHost.startListening() }
+    override fun onStop() { appWidgetHost.stopListening(); super.onStop() }
+    private fun launchWidgetPicker() {
+        val id = appWidgetHost.allocateAppWidgetId()
+        val intent = Intent(AppWidgetManager.ACTION_APPWIDGET_PICK).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+        widgetPicker.launch(intent)
     }
     private fun requestDefaultLauncher() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -100,7 +134,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun GalaxyApp(onDefault: () -> Unit, onWallpaper: () -> Unit) {
+private fun GalaxyApp(onDefault: () -> Unit, onWallpaper: () -> Unit, onAddWidget: () -> Unit, widgetViews: List<AppWidgetHostView>) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     var page by remember { mutableStateOf("Home") }
@@ -187,12 +221,12 @@ private fun GalaxyApp(onDefault: () -> Unit, onWallpaper: () -> Unit) {
                         "Settings" -> SettingsPage(
                             dark, { dark = it; prefs.edit().putBoolean("dark", it).apply() },
                             columns, { columns = it; prefs.edit().putInt("columns", it).apply() },
-                            onDefault, onWallpaper,
+                            onDefault, onWallpaper, onAddWidget,
                             { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
                             { page = "Home" }, fg
                         )
                         else -> HomePage(
-                            apps, favourites, folders, context, fg, surface, wallpaper,
+                            apps, favourites, folders, context, fg, surface, wallpaper, widgetViews, onAddWidget,
                             { page = "Apps"; query = ""; activeFolder = null },
                             { page = "Settings" }, { quick = true }, ::toggleFavourite,
                             { activeFolder = it; page = "Apps" }, { page = "Notifications" }
@@ -257,7 +291,7 @@ private fun GalaxyApp(onDefault: () -> Unit, onWallpaper: () -> Unit) {
 @Composable
 private fun HomePage(
     apps: List<AppEntry>, favourites: Set<String>, folders: Map<String, Set<String>>,
-    context: Context, fg: Color, tile: Color, wallpaper: Uri?,
+    context: Context, fg: Color, tile: Color, wallpaper: Uri?, widgetViews: List<AppWidgetHostView>, onAddWidget: () -> Unit,
     openApps: () -> Unit, openSettings: () -> Unit, openQuick: () -> Unit,
     toggleFavourite: (String) -> Unit, openFolder: (String) -> Unit, openNotifications: () -> Unit
 ) {
@@ -275,6 +309,12 @@ private fun HomePage(
             Text(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date()), color = fg.copy(alpha = .75f), fontSize = 14.sp)
             Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()), color = fg, fontSize = 58.sp, fontWeight = FontWeight.Light)
             Text("Your Galaxy Experience", color = fg.copy(alpha = .85f), fontSize = 15.sp)
+            if (widgetViews.isNotEmpty()) {
+                Text("Widgets", color = fg, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+                widgetViews.forEach { widget ->
+                    AndroidView(factory = { widget }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
+                }
+            }
             Spacer(Modifier.height(22.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 FeatureTile("Quick panel", Icons.Default.Tune, Modifier.weight(1f), tile, fg, openQuick)
@@ -298,6 +338,7 @@ private fun HomePage(
                 IconButton(onClick = openApps) { Icon(Icons.Default.Apps, "All apps", tint = fg) }
                 IconButton(onClick = openQuick) { Icon(Icons.Default.Tune, "Quick panel", tint = fg) }
                 IconButton(onClick = openNotifications) { Icon(Icons.Default.Notifications, "Notifications", tint = fg) }
+                IconButton(onClick = onAddWidget) { Icon(Icons.Default.Widgets, "Add widget", tint = fg) }
                 IconButton(onClick = openSettings) { Icon(Icons.Default.Settings, "Settings", tint = fg) }
             }
         }
@@ -416,7 +457,7 @@ private fun QuickTile(title: String, icon: androidx.compose.ui.graphics.vector.I
 @Composable
 private fun SettingsPage(
     dark: Boolean, setDark: (Boolean) -> Unit, columns: Int, setColumns: (Int) -> Unit,
-    setDefault: () -> Unit, wallpaper: () -> Unit, notifications: () -> Unit, back: () -> Unit, fg: Color
+    setDefault: () -> Unit, wallpaper: () -> Unit, addWidget: () -> Unit, notifications: () -> Unit, back: () -> Unit, fg: Color
 ) {
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -440,6 +481,7 @@ private fun SettingsPage(
             }
         }
         SettingItem("Wallpaper and style", "Choose an image from this device", Icons.Default.Wallpaper, fg, wallpaper)
+        SettingItem("Add widget", "Choose a widget provided by an installed app", Icons.Default.Widgets, fg, addWidget)
         SettingItem("Notification access", "Open Android notification access settings", Icons.Default.Notifications, fg, notifications)
         SettingItem("Set as default launcher", "Choose Galaxy Experience as Home", Icons.Default.Apps, fg, setDefault)
         SettingItem("Gestures", "Swipe down: Quick panel · Swipe up: All apps", Icons.Default.Gesture, fg) {}
